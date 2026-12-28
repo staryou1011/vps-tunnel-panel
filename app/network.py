@@ -538,7 +538,7 @@ def run_full_diagnostics(
         magpie_web_res = fut_magpie_web.result()
         magpie_api_res = fut_magpie_api.result()
 
-    isolation_report = inspect_isolation_health(config=config)
+    isolation_report = inspect_isolation_health()
 
     items = [
         tunnel_res,
@@ -579,11 +579,12 @@ def run_full_diagnostics(
         },
         magpie_web_res,
         magpie_api_res,
-        isolation_report["diag_item"],
+        *isolation_report["items"],
     ]
 
-    passed = sum(1 for item in items if item["ok"])
-    total = len(items)
+    required = [item for item in items if not item.get("optional")]
+    passed = sum(item["ok"] for item in required)
+    total = len(required)
     total_ms = max(1, int(round((time.perf_counter() - started) * 1000)))
 
     return {

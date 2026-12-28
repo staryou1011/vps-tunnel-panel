@@ -12,8 +12,8 @@ from pathlib import Path
 
 APP_NAME = WINDOW_TITLE = "VPS Tunnel Panel"
 APP_SHORT_NAME = "vps-tunnel-panel"
-WINDOW_WIDTH, WINDOW_HEIGHT = 920, 700
-WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT = 820, 640
+WINDOW_WIDTH, WINDOW_HEIGHT = 780, 540
+WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT = 700, 460
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = PROJECT_ROOT / "web"
 ASSETS_DIR = PROJECT_ROOT / "assets"
@@ -29,19 +29,11 @@ URL_GEMINI_WEB = "https://gemini.google.com"
 URL_CHATGPT_WEB = "https://chatgpt.com"
 URL_OPENAI_API = "https://api.openai.com/v1/models"
 EXIT_IP_ENDPOINTS = ("https://api.ipify.org", "https://ifconfig.me/ip", "https://icanhazip.com", "https://checkip.amazonaws.com")
-LOCAL_APP = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-GEMINI_DEFAULT_DIR = LOCAL_APP / "Google" / "Gemini"
-GEMINI_STUB_EXE = GEMINI_DEFAULT_DIR / "Gemini.exe"
-ANTIGRAVITY_EXE = LOCAL_APP / "Programs" / "antigravity" / "Antigravity.exe"
-CODEX_MSIX_FAMILY = "OpenAI.Codex_2p2nqsd0c76g0"
-CODEX_MSIX_ALIAS_EXE = LOCAL_APP / "Microsoft" / "WindowsApps" / CODEX_MSIX_FAMILY / "chatgpt-desktop.exe"
-CODEX_OFFICIAL_DIR = Path.home() / ".codex"
-CODEX_MAGPIE_DIR = Path.home() / ".codex-magpie"
-CC_SWITCH_HOME_DIR = Path.home() / ".cc-switch"
-CC_SWITCH_ROAMING_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "com.ccswitch.desktop"
-
 PORT_FIELDS = ("ssh_port", "remote_api_port", "remote_web_port", "local_api_port", "local_web_port", "local_socks_port")
-PATH_FIELDS = ("browser_path", "gemini_path", "antigravity_path", "codex_path", "codex_official_dir", "codex_magpie_dir")
+_LEGACY_FIELDS = {
+    "gemini_path", "antigravity_path", "codex_path", "codex_desktop_path",
+    "codex_official_dir", "codex_magpie_dir",
+}
 PLACEHOLDER_TARGETS = {"my-vps", "your-vps-ip", "203.0.113.10"}
 
 
@@ -66,11 +58,6 @@ class PanelConfig:
     local_web_port: int = 13430
     local_socks_port: int = 10808
     browser_path: str = ""
-    gemini_path: str = ""
-    antigravity_path: str = ""
-    codex_path: str = ""
-    codex_official_dir: str = ""
-    codex_magpie_dir: str = ""
 
     @property
     def host(self) -> str:
@@ -112,9 +99,9 @@ class PanelConfig:
     def tunnel_options(self) -> tuple:
         return (self.ssh_target, *(getattr(self, key) for key in PORT_FIELDS))
 
-    def path(self, key: str, default: Path | None = None) -> Path | None:
-        value = getattr(self, key)
-        return Path(os.path.expandvars(value)).expanduser() if value else default
+    @property
+    def browser_executable(self) -> Path | None:
+        return Path(os.path.expandvars(self.browser_path)).expanduser() if self.browser_path else None
 
 
 DEFAULT_CONFIG = PanelConfig()
@@ -153,16 +140,11 @@ def validate_config(data: object) -> PanelConfig:
     if len({config.local_api_port, config.local_web_port, config.local_socks_port}) != 3:
         raise ValueError("三个本地映射端口必须互不相同。")
     try:
-        for key in PATH_FIELDS:
-            path = config.path(key)
-            if path is not None and not path.is_absolute():
-                raise ValueError(f"{key} 必须是绝对路径，或留空。")
-        official_dir = config.path("codex_official_dir", CODEX_OFFICIAL_DIR).resolve()
-        magpie_dir = config.path("codex_magpie_dir", CODEX_MAGPIE_DIR).resolve()
-        if magpie_dir in (official_dir, CODEX_OFFICIAL_DIR.resolve()):
-            raise ValueError("Codex 官方与 Magpie 目录必须不同。")
+        browser = config.browser_executable
     except (OSError, RuntimeError):
-        raise ValueError("无法解析应用或隔离目录路径。") from None
+        raise ValueError("无法解析浏览器路径。") from None
+    if browser is not None and not browser.is_absolute():
+        raise ValueError("browser_path 必须是绝对路径，或留空。")
     return PanelConfig(**clean)
 
 
@@ -191,6 +173,9 @@ def load_config(path: Path | None = None) -> PanelConfig:
         data = json.loads(text)
     except ValueError:
         raise ValueError("config.json 不是有效的 JSON。") from None
+    # Honor saved connection settings from versions with desktop launchers.
+    if isinstance(data, dict):
+        data = {key: value for key, value in data.items() if key not in _LEGACY_FIELDS}
     return validate_config(data)
 
 

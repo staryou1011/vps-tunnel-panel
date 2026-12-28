@@ -1,3 +1,4 @@
+import json
 from dataclasses import asdict
 
 import pytest
@@ -44,6 +45,23 @@ def test_malformed_config_is_not_overwritten(tmp_path):
     with pytest.raises(ValueError, match="JSON"):
         load_config(path)
     assert path.read_text(encoding="utf-8") == "{"
+
+
+def test_legacy_settings_keep_connection_fields_and_drop_retired_paths_on_save(tmp_path):
+    path = tmp_path / "config.json"
+    old_settings = {
+        "ssh_target": "my-ssh-alias", "local_socks_port": 11808,
+        "gemini_path": "old-gemini", "antigravity_path": "old-agy", "codex_path": "old-codex",
+        "codex_desktop_path": "old-codex-desktop", "codex_official_dir": "old-home",
+        "codex_magpie_dir": "old-magpie", "browser_path": str(tmp_path / "chrome.exe"),
+    }
+    path.write_text(json.dumps(old_settings), encoding="utf-8")
+    settings = load_config(path)
+    assert settings.ssh_target == "my-ssh-alias"
+    assert settings.local_socks_port == 11808
+    assert settings.browser_executable == tmp_path / "chrome.exe"
+    save_config(settings, path)
+    assert json.loads(path.read_text(encoding="utf-8")) == asdict(settings)
 
 
 @pytest.mark.parametrize("values", [

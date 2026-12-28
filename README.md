@@ -5,9 +5,10 @@ VPS Tunnel Panel 是一个 Windows 托盘应用。它用已有的 OpenSSH 登录
 ## 能做什么
 
 - 在面板里启动、停止或重连 SSH 隧道；意外断线可自动重连。
-- 通过五张应用卡片打开 Gemini、Antigravity、Codex、独立 Chrome／Edge 和 Magpie；可复制当前 API 地址及 CLI 脚本路径。
+- 从 Magpie 卡片打开本地 Web 后台，一键复制当前的 `/v1` API 网关地址。
+- 在独立的 Chrome／Edge Profile 中使用配置的 SOCKS5 出口，快速打开 Gemini 或 ChatGPT。
 - 检查本地监听和端口占用；通过 SOCKS5 测量真实出口。未设置预期出口时，只显示实测地址，不判断是否匹配。
-- 从托盘一键自检：SSH／端口、出口、Gemini／ChatGPT／OpenAI 可达性、Magpie HTTP 和三方目录隔离。隐藏到托盘后暂停定时 RTT 探测。
+- 从面板或托盘运行全面自检，查看端口、出口、Gemini／ChatGPT／OpenAI 可达性、Magpie HTTP 和免 TUN 配置。隐藏到托盘后暂停定时 RTT 探测。
 
 ```text
 Windows：VPS Tunnel Panel ── OpenSSH ───────────────────────→ VPS 节点
@@ -49,26 +50,28 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\create-shortcu
 | `expected_exit_ip` | 留空只展示实测出口；可填 IPv4 / IPv6 地址 |
 | `remote_api_port` / `remote_web_port` | `3425` / `3430`；服务在 VPS 上实际监听的端口 |
 | `local_api_port` / `local_web_port` / `local_socks_port` | `13425` / `13430` / `10808`；本机三个端口必须互不相同 |
-| `browser_path` / `gemini_path` / `antigravity_path` / `codex_path` | 可填 Windows 可执行文件的绝对路径，留空则自动检测常见安装位置 |
-| `codex_official_dir` / `codex_magpie_dir` | 可填独立目录的绝对路径（支持 `~` 或环境变量），分别默认 `~/.codex` 与 `~/.codex-magpie` |
+| `browser_path` | Chrome／Edge 可执行文件的绝对路径。留空则自动检测常见安装位置 |
 
 不同用户若在 VPS 上运行不同实例，应按分配修改**远端** API／Web 端口，例如 `3426`／`3431`、`3427`／`3432`、`3428`／`3433`、`3429`／`3434`。不同电脑可以沿用相同的本地端口；同一台电脑上运行其他转发程序，则应为本面板分配不冲突的端口。面板每个用户会话仅运行一个实例。保存 SSH 或端口变化会停止仍在运行的旧隧道，需要按提示重新连接并重新打开使用旧端口的应用；启动后的 CLI 只接收本次启动时的设置。
 
-## 代理与隔离
+## 免 TUN 与隔离
 
-- **Gemini：** 推荐「出口 App 窗口」，用独立 Chrome／Edge Profile 与指定的 SOCKS5。原生桌面端只接收进程环境代理，不保证 Chromium 部分经 SOCKS5；一些版本会拒绝 Chromium 代理启动参数。
-- **Antigravity：** 桌面端接收 SOCKS5 参数和进程环境；如已在运行，先完全退出，避免复用原进程。`scripts\agy-proxy.cmd` 和 `scripts\gemini-proxy.cmd` 启动相应 CLI 并注入进程级 SOCKS5H（远端解析 DNS）；是否采纳环境变量取决于 CLI 版本。两者查找 `PATH` 并尝试常见安装位置。
-- **Codex 桌面端：** 使用 MSIX 执行别名时，Chromium UI 可经 SOCKS5，但 `app-server` 可能仍沿用系统代理；回退到 AppsFolder 时无法注入代理参数或自定义官方目录，仍由应用管理。支持注入的启动方式会清除上级进程的 `CODEX_HOME`，仅在配置了官方目录覆盖时设置它。面板不会向官方登录目录写入文件。
-- **Codex Magpie CLI：** `scripts\codex-magpie.cmd` 只为子进程指定 Magpie `CODEX_HOME`，不接管官方登录。先在隔离目录按你所用的 Codex／Magpie 版本配置 `config.toml`，选定自定义 provider，让它的 `base_url` 指向面板复制的本地 `/v1` 地址，并设置 `wire_api = "responses"`。认证请按你的服务要求自行设置在隔离目录内，不通过面板输入；切换本地 API 端口时要同步更新隔离配置。面板只检查必要的认证结构或文件存在性，不显示凭据内容。
-- **CC Switch：** 面板以只读方式检查启用状态和目录。若发现接管，请在 CC Switch 内临时关闭对 Codex／Gemini／Antigravity 的代理接管，并将其 Codex 目录与官方目录分开。
-- **临时 PowerShell 代理：** `. .\scripts\vps-proxy-env.ps1` 应用于当前会话（及其后续子进程）；加 `-Verify` 可主动请求出口服务，加 `-Clear` 清除当前会话中的代理变量。它不修改系统或持久用户设置。
+[免 TUN 的 VPS 统一出口配置手册](docs/zero-tun-routing-guide.md)介绍如何使用 Clash 系统代理和规则模式，为 Gemini、Codex 与 Antigravity 分组使用同一个 VPS 出口。
+
+面板底部的「免 TUN 与隔离就绪核验」会检查以下本机配置。实际流量所命中的分组可在 Clash 的「连接」页核对。
+
+- **Gemini** 检查 `%LOCALAPPDATA%\Google\Gemini\Config\sys_preferences.json` 中的 `EnableProxyResolver` 是否为 `true`。
+- **Codex** 检查 `~/.codex/config.toml` 的 `[features]` 是否启用 `respect_system_proxy`，以及 `~/.codex/auth.json` 的 `auth_mode` 是否为 `chatgpt`。核验仅解析指定状态字段。
+- **CC Switch** 仅查询 Codex、Gemini、Antigravity 的代理接管开关，并确认 CC Switch 指定的 Codex 路径与官方及 Magpie 目录物理隔离。
+- **Magpie（可选）** 报告 `~/.codex-magpie` 的独立目录和配置文件状态。认证文件仅检查是否存在。
+
+### 可选的命令行入口
+
+- `scripts\gemini-proxy.cmd` 和 `scripts\agy-proxy.cmd` 为相应 CLI 子进程设置 SOCKS5H 环境变量。
+- `scripts\codex-magpie.cmd` 用独立的 `~/.codex-magpie` 启动 Codex CLI。将其 provider 的 `base_url` 指向面板复制的 `/v1` 网关，设置 `wire_api = "responses"`，认证按服务要求在该目录内配置。
+- `. .\scripts\vps-proxy-env.ps1` 为当前 PowerShell 会话设置代理变量。`-Verify` 可测量实际出口，`-Clear` 可清除会话内的代理变量。
 
 ## 常见排障
-
-[免 TUN 的 VPS 统一出口配置手册](docs/zero-tun-routing-guide.md)介绍如何开启 Clash 的系统代理与规则模式，为 Gemini、Codex 等应用使用面板的 SOCKS5 出口。
-
-- **Windows 原生 Gemini** 登录超时时，可在 `%LOCALAPPDATA%\Google\Gemini\Config\sys_preferences.json` 中设置 `"EnableProxyResolver": true`，再完全退出并重新打开应用。
-- **Codex** 在支持系统代理的版本上，可在当前生效的 `config.toml` 的 `[features]` 段中设置 `respect_system_proxy = true`，然后重启应用或会话。
 
 | 现象 | 检查 |
 | --- | --- |
@@ -77,7 +80,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\create-shortcu
 | 本地端口被占用 | 将鼠标悬停在端口标签，查看监听进程。关闭确认不再需要的旧转发，或更换本地端口。 |
 | 三路本地端口在线，Magpie 却不响应 | SSH 监听成功不代表远端服务在线。确认 VPS 上的 Magpie 绑定地址与远端端口正确，检查服务自身状态。 |
 | 出口不符或 RTT 显示 `--` | 预期 IP 应填实际公网出口（可能不同于 SSH 地址）。RTT 是对 SSH 主机的 TCP 握手估算；Jump Host / ProxyCommand 路线不显示该估算。自检会通过代理访问公开 IP 与目标站点。 |
-| 启动应用后仍使用旧代理 | 完全退出该应用（包括后台进程），重连隧道后从面板重新打开。对 Gemini 推荐独立 App 窗口。 |
+| 修改本地 SOCKS5 端口后，独立浏览器仍使用旧端口 | 完全退出独立 Profile 的浏览器进程，重连隧道，再通过面板打开浏览器。Clash 的相关配置也应同步修改。 |
 
 运行自动化测试（无需真实 SSH 登录）：
 

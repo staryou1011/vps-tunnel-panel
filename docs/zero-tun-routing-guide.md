@@ -1,6 +1,6 @@
 # 免虚拟网卡（零 TUN）VPS 统一出口配置手册
 
-本手册适用于使用自有 VPS 和 OpenSSH 的用户。Codex、ChatGPT 网页、原生 Gemini 桌面端与 Antigravity 可通过本机 SOCKS5 隧道使用同一 VPS 出口。Clash Verge Rev 使用系统代理和规则分流，保持 TUN 关闭。未命中新增规则的请求由现有订阅规则处理。
+使用自己的 VPS 和 OpenSSH，在保持 Clash TUN 关闭的情况下，让 Codex、ChatGPT 网页、原生 Gemini 和 Antigravity 通过同一个 SOCKS5 隧道出网。未命中新规则的流量沿用订阅规则。
 
 ---
 
@@ -8,45 +8,45 @@
 
 | 组件 | 代理生效关键 | 流量路径 | 是否需要 TUN |
 | :--- | :--- | :--- | :---: |
-| **Codex 桌面端 / CLI / Orca** | Windows 上在当前生效的 `config.toml` 中启用 `respect_system_proxy = true` | Clash `Codex` 组 → `10808` → VPS | 否 |
-| **浏览器访问 OpenAI / ChatGPT** | 浏览器使用系统代理，Clash 按域名分流 | Clash `Codex` 组 → `10808` → VPS | 否 |
+| **Codex 桌面端 / CLI / Orca** | `config.toml` 开启 `respect_system_proxy = true` | Clash `Codex` 组 → `10808` → VPS | 否 |
+| **浏览器访问 OpenAI / ChatGPT** | Clash OpenAI 生态域名规则 | Clash `Codex` 组 → `10808` → VPS | 否 |
 | **原生 Gemini 桌面端（Windows）** | `sys_preferences.json` 写入 `{"EnableProxyResolver": true}` | Clash `Gemini` 组 → `10808` → VPS | 否 |
-| **Antigravity / 独立出口浏览器** | 启动参数 `--proxy-server=socks5://127.0.0.1:10808` | 直连 `10808` → VPS | 否 |
-| **本机其他软件 / 普通网页** | 未命中新增规则 | 按原有订阅规则处理 | 否 |
+| **Antigravity（桌面端 / `agy` CLI）** | Clash `Antigravity` 进程分组（或可选 `--proxy-server` 参数） | Clash `Antigravity` 组 → `10808` → VPS | 否 |
+| **独立出口浏览器** | 启动参数 `--proxy-server=socks5://127.0.0.1:10808` | 直连 `10808` → VPS | 否 |
+| **本机其他软件 / 普通网页** | 不命中上述规则 | 沿用订阅规则或直连，不占 VPS 带宽 | 否 |
 
 ---
 
 ## 2. 第一步：建立本地 SSH 三路隧道
 
 ### 方式 A：可视化托盘面板（推荐，Windows）
+按 [VPS Tunnel Panel 快速开始](../README.md) 配置 OpenSSH。
+1. 打开右上角「设置」，填写 SSH 主机或别名、SSH 端口和远端服务端口。预期出口 IP 可留空。
+2. 启动隧道，在顶部查看 SOCKS5 的实测出口。关闭窗口可将面板隐藏到托盘。
+3. 在「Magpie 快捷入口」打开按本地 Web 端口生成的后台，或复制按本地 API 端口生成的 `/v1` 网关。
 
-按[快速开始](../README.md#快速开始3-步)验证 OpenSSH 登录，再用面板建立隧道。
+### 方式 B：纯命令行（Windows PowerShell 和 Ubuntu）
 
-1. 打开「设置」，填写 SSH 主机或别名和端口，并核对远端 Magpie API 与 Web 端口。示例使用 `3425` 和 `3430`。按需填写预期出口 IP。
-2. 启动隧道，检查监听状态。如果设置了预期出口 IP，在面板中核对实测出口。关闭面板窗口可将其收起至托盘。
+用自己的 SSH 目标、端口和服务端口替换示例值。
 
-### 方式 B：纯命令行（Windows / Ubuntu）
-
-先确认 SSH 别名 `your-vps` 可用，或替换成自己的 SSH 目标。根据部署调整远端端口。与面板选择其中一种方式启动，避免在同一台机器上争用监听端口。
-
-```text
-ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -L 127.0.0.1:13425:127.0.0.1:3425 -L 127.0.0.1:13430:127.0.0.1:3430 -D 127.0.0.1:10808 your-vps
+```shell
+ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -p 22 -L 127.0.0.1:13425:127.0.0.1:3425 -L 127.0.0.1:13430:127.0.0.1:3430 -D 127.0.0.1:10808 -- user@your-vps-ip
 ```
 
-如果 SSH 端口未写入别名配置，可用 `-p` 指定。Ubuntu 可用 `systemd --user` 托管隧道并配置断线重启。
+Ubuntu 可用 `systemd --user` 托管隧道并设置 `Restart=always`。
 
 ---
 
-## 3. 第二步：配置 Clash Verge Rev 全局扩展脚本
+## 3. 第二步：配置 Clash Verge Rev 全局扩展脚本（跨订阅永久保留）
 
-1. 打开 Clash Verge Rev 的「订阅」，右键点击「全局扩展脚本」，选择「编辑文件」。
-   - Windows 上通常位于 `%APPDATA%\io.github.clash-verge-rev.clash-verge-rev\profiles\Script.js`。
-   - Ubuntu 上通常位于 `~/.local/share/io.github.clash-verge-rev.clash-verge-rev/profiles/Script.js`。
-2. 若已有全局扩展脚本，请先备份并合并下列规则。将 `VPS_IP` 改为你的 VPS 公网 IPv4 地址（示例地址专用于文档）。`LOCAL_SOCKS_PORT` 应与面板或 `ssh -D` 的本地监听端口一致。
+1. 打开 **Clash Verge Rev → 订阅（Profiles）** → 找到 **全局扩展脚本（`Script.js`）** 右键 **编辑文件**：
+   - Windows 路径：`%APPDATA%\io.github.clash-verge-rev.clash-verge-rev\profiles\Script.js`
+   - Ubuntu 路径：`~/.local/share/io.github.clash-verge-rev.clash-verge-rev/profiles/Script.js`
+2. 粘贴以下脚本，**将 `VPS_IP` 改为建立 SSH 连接所用的 VPS 主机 IP**（若改过本地 SOCKS5 端口同步改 `LOCAL_SOCKS_PORT`）：
 
 ```javascript
 // Clash Verge Rev 全局扩展脚本
-// 将匹配的 Codex 与 Gemini 流量发送到本机 VPS SOCKS5 隧道
+// Codex、Gemini 与 Antigravity 使用本地 VPS SOCKS5 隧道。
 
 function main(config, profileName) {
   if (!config || typeof config !== "object") return config;
@@ -54,7 +54,8 @@ function main(config, profileName) {
   var VPS_PROXY_NAME = "VPS直连";
   var CODEX_GROUP_NAME = "Codex";
   var GEMINI_GROUP_NAME = "Gemini";
-  var VPS_IP = "203.0.113.10";   // ← 替换为你的 VPS 公网 IP
+  var AGY_GROUP_NAME = "Antigravity";
+  var VPS_IP = "203.0.113.10";   // ← 替换为 SSH 主机的 IPv4 或 IPv6 地址
   var LOCAL_SOCKS_PORT = 10808;  // ← 与本地 SSH -D 端口保持一致
 
   // 1. 注册本地 SOCKS5 节点
@@ -70,10 +71,10 @@ function main(config, profileName) {
     udp: false
   });
 
-  // 2. 将 VPS直连列为两组的首选节点，允许手动切换
+  // 2. 顶置 Codex、Gemini 与 Antigravity 专属分组（默认锁死 VPS直连，需要时可手动切备选组）
   if (!Array.isArray(config["proxy-groups"])) config["proxy-groups"] = [];
   config["proxy-groups"] = config["proxy-groups"].filter(function (g) {
-    return g && g.name !== CODEX_GROUP_NAME && g.name !== GEMINI_GROUP_NAME;
+    return g && g.name !== CODEX_GROUP_NAME && g.name !== GEMINI_GROUP_NAME && g.name !== AGY_GROUP_NAME;
   });
 
   var fallbackGroup = null;
@@ -98,7 +99,8 @@ function main(config, profileName) {
 
   config["proxy-groups"].unshift(
     { name: CODEX_GROUP_NAME, type: "select", proxies: groupProxies.slice() },
-    { name: GEMINI_GROUP_NAME, type: "select", proxies: groupProxies.slice() }
+    { name: GEMINI_GROUP_NAME, type: "select", proxies: groupProxies.slice() },
+    { name: AGY_GROUP_NAME, type: "select", proxies: groupProxies.slice() }
   );
 
   // 3. 精准匹配清单（Ubuntu 请将进程名去掉 .exe 后缀）
@@ -112,7 +114,10 @@ function main(config, profileName) {
     "DOMAIN-SUFFIX,oaistatic.com",
     "DOMAIN-SUFFIX,oaiusercontent.com",
     "DOMAIN-SUFFIX,chat.com",
+    "DOMAIN-SUFFIX,ai.com",
     "DOMAIN-SUFFIX,sora.com",
+    "DOMAIN-SUFFIX,chatgpt.site",
+    "DOMAIN-SUFFIX,openai.org",
     "DOMAIN-SUFFIX,oaistatsig.com",
     "DOMAIN-SUFFIX,openai.com.cdn.cloudflare.net",
     "DOMAIN-SUFFIX,chatgpt.livekit.cloud",
@@ -127,6 +132,7 @@ function main(config, profileName) {
     "DOMAIN,openaicom-api-bdcpf8c6d2e9atf6.z01.azurefd.net",
     "DOMAIN,openaicomproductionae4b.blob.core.windows.net",
     "DOMAIN,o33249.ingest.sentry.io",
+    "DOMAIN,o33249.ingest.us.sentry.io",
     "DOMAIN,openai.qualtrics.com"
   ];
 
@@ -136,19 +142,26 @@ function main(config, profileName) {
     "PROCESS-NAME,GeminiAppLauncher.exe"
   ];
 
+  var agyMatchers = [
+    "PROCESS-NAME,Antigravity.exe",
+    "PROCESS-NAME,agy.exe"
+  ];
+
   // 4. 回环与 VPS IP 置顶直连 + 拒绝 QUIC UDP/443 + 自动清理下层重复旧规则
   var prependRules = [
     "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
     "IP-CIDR6,::1/128,DIRECT,no-resolve",
     "DOMAIN,localhost,DIRECT",
-    "IP-CIDR," + VPS_IP + "/32,DIRECT,no-resolve",
+    (VPS_IP.indexOf(":") === -1 ? "IP-CIDR," + VPS_IP + "/32" : "IP-CIDR6," + VPS_IP + "/128") + ",DIRECT,no-resolve",
     "AND,((DOMAIN-SUFFIX,openai.com),(NETWORK,UDP),(DST-PORT,443)),REJECT",
     "AND,((DOMAIN-SUFFIX,chatgpt.com),(NETWORK,UDP),(DST-PORT,443)),REJECT",
     "AND,((DOMAIN-SUFFIX,oaiusercontent.com),(NETWORK,UDP),(DST-PORT,443)),REJECT",
     "AND,((DOMAIN-SUFFIX,oaistatic.com),(NETWORK,UDP),(DST-PORT,443)),REJECT",
     "AND,((DOMAIN-SUFFIX,sora.com),(NETWORK,UDP),(DST-PORT,443)),REJECT",
     "AND,((PROCESS-NAME,Gemini.exe),(NETWORK,UDP),(DST-PORT,443)),REJECT",
-    "AND,((PROCESS-NAME,GeminiConnector.exe),(NETWORK,UDP),(DST-PORT,443)),REJECT"
+    "AND,((PROCESS-NAME,GeminiConnector.exe),(NETWORK,UDP),(DST-PORT,443)),REJECT",
+    "AND,((PROCESS-NAME,Antigravity.exe),(NETWORK,UDP),(DST-PORT,443)),REJECT",
+    "AND,((PROCESS-NAME,agy.exe),(NETWORK,UDP),(DST-PORT,443)),REJECT"
   ];
 
   var matcherPrefixSet = {};
@@ -159,6 +172,10 @@ function main(config, profileName) {
   for (var k = 0; k < geminiAppMatchers.length; k++) {
     prependRules.push(geminiAppMatchers[k] + "," + GEMINI_GROUP_NAME);
     matcherPrefixSet[geminiAppMatchers[k] + ","] = true;
+  }
+  for (var a = 0; a < agyMatchers.length; a++) {
+    prependRules.push(agyMatchers[a] + "," + AGY_GROUP_NAME);
+    matcherPrefixSet[agyMatchers[a] + ","] = true;
   }
 
   if (!Array.isArray(config.rules)) config.rules = [];
@@ -179,60 +196,51 @@ function main(config, profileName) {
 }
 ```
 
-3. 保存脚本后刷新或重新选择当前订阅。将 Clash 切到「规则」模式，开启「系统代理」，并保持 TUN 关闭。确认 `Codex` 和 `Gemini` 两组均选中 `VPS直连`。如果进程规则没有命中，检查内核是否启用了进程识别，以及「连接」页显示的实际进程名。
-
-规则按顺序匹配。SSH 动态转发承载 TCP，示例对部分目标拒绝 QUIC 的 UDP/443 流量。域名清单可以按连接记录补充。[Mihomo 路由规则](https://wiki.metacubex.one/en/config/rules/) · [OpenAI 连接问题排查](https://help.openai.com/en/articles/9247338-network-recommendations-for-chatgpt-errors-on-web-and-apps)
+3. 保存后，在 **订阅页** 刷新/重选当前订阅（或 **设置 → 重启内核**），仅开启普通 **「系统代理」**（保持 **TUN 关闭**），在 **代理页** 确认 `Codex`、`Gemini` 和 `Antigravity` 均选中 `VPS直连`，并在「连接」中检查实际命中的分组。
 
 ---
 
-## 4. 第三步：配置原生 Gemini 桌面端（Windows）
+## 4. 第三步：原生 Gemini 桌面端（Windows）免 TUN 解锁
 
-部分 Windows 版本的原生 Gemini 桌面端在通过系统代理登录时，会因 OAuth 请求未使用代理而超时。如果出现这个问题，可尝试启用应用的代理解析器。
-
-1. 打开 `%LOCALAPPDATA%\Google\Gemini\Config\sys_preferences.json`。如已有文件，先备份，再在现有 JSON 对象中添加 `EnableProxyResolver`。文件不存在时，可用 UTF-8 无 BOM 创建以下内容。
-
+1. 创建或编辑 `%LOCALAPPDATA%\Google\Gemini\Config\sys_preferences.json`，保留文件中已有的其他设置，并加入以下布尔字段。
    ```json
    {"EnableProxyResolver": true}
    ```
-
-2. 保持 Clash 的系统代理开启，完全退出 Gemini（包括后台进程），再打开原生应用并登录。
-3. 在 Clash「连接」页确认相关请求命中 `Gemini` 组，节点为 `VPS直连`。如需查看登录结果，可在本机检查 `%LOCALAPPDATA%\Google\Gemini\logs\gemini.log`。若当前版本没有命中预期规则，可用第 6 节的独立浏览器打开 Gemini。
-4. 要回滚，恢复原文件或移除这次新增的字段。若文件是为本步骤新建的，可删除后重启应用。
+2. 完全退出并重新打开 Gemini。
+3. 在面板「免 TUN 与隔离就绪核验」刷新 Gemini 状态，再到 Clash「连接」检查 Gemini 请求实际命中 `Gemini → VPS直连`。如需撤销，恢复此前的字段值，或移除此次添加的字段后重启 Gemini。
 
 ---
 
-## 5. 第四步：配置 Codex CLI、桌面端及 Orca
+## 5. 第四步：Codex 桌面端 / CLI / Orca 免 TUN 与防冲突隔离
 
-1. 在支持该功能的 Windows 版 Codex 上，打开实际使用的 `~/.codex/config.toml` 或 `$CODEX_HOME/config.toml`，在现有 `[features]` 段内添加下列配置。仅当文件中没有该段时，才添加段标题。[Codex 系统代理文档](https://learn.chatgpt.com/docs/enterprise/managed-configuration)
-
+1. 在 `~/.codex/config.toml` 的 `[features]` 段加入 `respect_system_proxy = true`。已有该段时，在原段中添加或更新此项。
    ```toml
    [features]
    respect_system_proxy = true
    ```
-
-2. 如果 Orca 使用独立托管的 Codex 账号，请编辑该账号的配置。Windows 上可在 `%APPDATA%\orca\codex-accounts\<account-id>\home\config.toml` 下查找。完全退出并重启使用该配置的应用或会话后，发起新请求，在 Clash「连接」页确认它命中 `Codex` 组且使用 `VPS直连`。
-3. 如已启用 CC Switch 的本地代理接管，在 CC Switch 中关闭对相关应用的接管，并将其 Codex 配置目录与官方 Codex 目录分开，例如使用 `~/.codex-ccswitch`。
-4. 如需 Magpie，按 [README 的代理与隔离说明](../README.md#代理与隔离)配置独立的 `~/.codex-magpie/config.toml`。示例 API 为 `http://127.0.0.1:13425/v1`，`wire_api = "responses"`。按你的服务要求在隔离目录内配置认证，通过面板或 `scripts\codex-magpie.cmd` 为子进程指定该目录。
+2. 使用官方登录的 Codex 账户时，在应用内确认登录并重启会话。面板只检查默认目录中的 `auth_mode` 是否为 `chatgpt` 与代理开关是否启用。若在 Orca 使用独立托管账号，同样将开关加入该账号实际使用的 `config.toml`，并重启对应会话。
+3. 在 CC Switch 的目录设置中，将 Codex 配置目录迁至独立路径，例如 `~/.codex-ccswitch`，并关闭 Codex、Gemini 和 Antigravity 的代理接管。
+4. 如使用 Magpie，请将 provider 设在独立的 `~/.codex-magpie/config.toml`，将 `base_url` 设为面板复制的 API 网关并设置 `wire_api = "responses"`。按服务要求配置认证，通过 `scripts\codex-magpie.cmd` 或单进程的 `CODEX_HOME` 启动，保留默认官方会话的目录设置。
 
 ---
 
-## 6. 第五步：Antigravity 与独立浏览器直连 SOCKS5
+## 6. 第五步：验证 Antigravity 与打开独立浏览器
 
-- **Antigravity 桌面端**。先完全退出已运行的实例，再按实际安装路径启动。
+- 从原入口打开 Antigravity，确认 Clash「连接」中的桌面端或 `agy` CLI 请求命中 `Antigravity → VPS直连`。若要独立使用 SOCKS5，可先退出 Antigravity，再按实际安装路径启动。
   ```powershell
   & "$env:LOCALAPPDATA\Programs\antigravity\Antigravity.exe" `
     --proxy-server="socks5://127.0.0.1:10808" `
     --host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"
   ```
-- **独立出口 Chrome / Edge**。使用单独的浏览器目录隔离登录。以下以 Chrome 为例，使用 Edge 时将可执行文件路径换成实际安装位置。
+- 在面板的「独立 VPS 出口浏览器」卡片可以直接打开 Gemini 或 ChatGPT。手动启动时可参考以下 Chrome 命令。
   ```powershell
   & "C:\Program Files\Google\Chrome\Application\chrome.exe" `
     --user-data-dir="$env:LOCALAPPDATA\vps-tunnel-panel\browser-profile" `
     --proxy-server="socks5://127.0.0.1:10808" `
     --host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1" `
-    --app="https://gemini.google.com/app"
+    "https://gemini.google.com"
   ```
-- **终端 CLI（`gemini` / `agy`）单会话代理**。在同一 PowerShell 会话中设置代理变量并启动 CLI。
+- 需要对单个终端会话显式设置代理时，可使用以下环境变量。
   ```powershell
   $env:HTTPS_PROXY = "socks5h://127.0.0.1:10808"
   $env:HTTP_PROXY  = "socks5h://127.0.0.1:10808"
@@ -242,27 +250,20 @@ function main(config, profileName) {
 
 ---
 
-## 7. Ubuntu 适配与常见排障
+## 7. 双系统 Ubuntu 24.04 适配与排障速查
 
-### Ubuntu 适配
+### Ubuntu 24.04 主要差异
+1. 在 Ubuntu 新生成独立 SSH 密钥并追加公钥到 VPS，用 `systemd --user` 保活三路隧道；
+2. Clash `Script.js` 位于 `~/.local/share/io.github.clash-verge-rev.clash-verge-rev/profiles/Script.js`，**进程名去掉 `.exe` 后缀**（如 `PROCESS-NAME,codex,Codex`）；
+3. `~/.codex/config.toml` 同样开启 `[features] respect_system_proxy = true`；独立浏览器 / Antigravity 用 `.desktop` 快捷方式带 `--proxy-server` 参数启动。
 
-1. 按第 2 节命令行方式启动隧道。可为 Ubuntu 单独生成 SSH 密钥，并按 VPS 的登录流程部署公钥。
-2. 在 Clash 中打开第 3 节的全局脚本，按实际进程名调整规则。例如 Linux 上的 Codex CLI 可使用 `PROCESS-NAME,codex` 作为匹配条件。
-3. 对 Codex CLI，可在当前终端设置 HTTP 代理变量指向 Clash 的本地混合端口。将示例端口换成设置页显示的值，再从同一终端启动 Codex。独立浏览器或 Antigravity 可在启动命令中按第 6 节添加 `--proxy-server`。
+### 常见问题排障
 
-   ```bash
-   export HTTPS_PROXY=http://127.0.0.1:7897
-   export HTTP_PROXY="$HTTPS_PROXY"
-   export NO_PROXY=localhost,127.0.0.1,::1
-   codex
-   ```
-
-### 常见问题
-
-| 现象 | 检查 |
-| :--- | :--- |
-| Orca 中的 Codex 请求超时 | 确认修改的是当前账号的 `config.toml`。重启会话后，检查 Clash 是否收到请求，以及 WebSocket 是否连通。 |
-| Codex 返回 `401 Unauthorized` | 检查当前生效的配置目录、provider 和认证状态。如请求经由 CC Switch 的本地代理，核对其接管选项及实际使用的账号。 |
-| 原生 Gemini 登录出现 `curl code 28` 或 `oauth_failed` | 检查 `sys_preferences.json` 是有效的 UTF-8 JSON，再确认 Clash 的系统代理和 `Gemini` 组已生效，完全退出并重新启动应用。 |
-| 部分 OpenAI 域名落入其他代理组 | 确认 Clash 使用「规则」模式，并在「连接」页检查命中的规则。按需补充实际缺失的域名规则。 |
-| 关闭隧道后应用断连 | 重新建立 SSH 隧道，并确认本机 SOCKS5 监听端口和 Clash 节点一致。手动切换到其他节点会改变出口。 |
+| 现象 | 常见原因 | 解决方法 |
+| :--- | :--- | :--- |
+| Codex 在 Orca 中一直转圈 / 15s 超时 | `config.toml` 未开启 `respect_system_proxy = true`，或旧会话进程未重启 | 确认当前激活账号的 `config.toml` 已开启该项，并新开/重启 Codex 会话 |
+| Codex 报 `401 Unauthorized` / `127.0.0.1:15721` | CC Switch 改写了 `~/.codex/config.toml` | 将 CC Switch 的 Codex 目录迁至独立目录，关闭其代理接管，核对默认 Codex 配置中的本地代理地址 |
+| 原生 Gemini 桌面端报 `curl code 28` / `oauth_failed` | 未配置 `sys_preferences.json` 或 Clash 未加载 `Gemini` 分组 | 检查 `sys_preferences.json` 内容为 `{"EnableProxyResolver": true}`，刷新 Clash 并完全重启 `Gemini.exe` |
+| Clash「连接」页里部分 GPT 域名落入 `AI` 组 | OpenAI 配套域名未覆盖 | 使用第 3 节完整版 `Script.js` 并刷新订阅 |
+| Codex、Gemini 或 Antigravity 无法联网 | SSH 隧道停止，或分组使用了错误的本地端口 | 在面板确认本地 SOCKS5 端口已监听，并与脚本的 `LOCAL_SOCKS_PORT` 一致。 |
+| Antigravity 没有命中指定分组 | Clash 未刷新脚本，或连接来自不同的进程名 | 刷新订阅并在「连接」核对进程名和 `Antigravity` 分组。 |

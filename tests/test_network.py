@@ -46,7 +46,7 @@ def test_evaluate_exit_ip_offline_and_error_cases() -> None:
     assert garbage["matched"] is False
 
 
-def test_run_full_diagnostics_aggregates_all_eight_checks(monkeypatch: Any) -> None:
+def test_run_full_diagnostics_includes_separate_readiness_checks(monkeypatch: Any) -> None:
     monkeypatch.setattr(
         "app.network.inspect_tunnel_ports",
         lambda **kwargs: [
@@ -90,24 +90,18 @@ def test_run_full_diagnostics_aggregates_all_eight_checks(monkeypatch: Any) -> N
         "app.network.inspect_isolation_health",
         lambda **kwargs: {
             "ok": True,
-            "passed": 3,
-            "total": 3,
-            "summary": "3/3 隔离健康",
-            "diag_item": {
-                "id": "isolation_health",
-                "label": "三方隔离健康核验",
-                "ok": True,
-                "status": "ok",
-                "latency_ms": None,
-                "detail": "3/3 隔离健康",
-            },
+            "summary": "免 TUN 与隔离核验 3/3 通过",
+            "items": [
+                *[{"id": check, "ok": True} for check in ("gemini_proxy", "codex_proxy", "cc_switch")],
+                {"id": "codex_magpie", "ok": False, "status": "skip", "optional": True},
+            ],
         },
     )
 
     report = run_full_diagnostics(tunnel_running=True, managed_pid=100)
     assert report["ok"] is True
-    assert report["passed"] == 8
-    assert report["total"] == 8
+    assert report["passed"] == 10
+    assert report["total"] == 10
     ids = [item["id"] for item in report["items"]]
     assert ids == [
         "tunnel",
@@ -117,7 +111,10 @@ def test_run_full_diagnostics_aggregates_all_eight_checks(monkeypatch: Any) -> N
         "openai_api",
         "magpie_web",
         "magpie_api",
-        "isolation_health",
+        "gemini_proxy",
+        "codex_proxy",
+        "cc_switch",
+        "codex_magpie",
     ]
 
 

@@ -12,25 +12,12 @@ from typing import Any, Callable
 
 from app import __version__
 from app.config import (
-    BROWSER_PROFILE_DIR, CODEX_MAGPIE_DIR, CODEX_OFFICIAL_DIR, DEFAULT_CONFIG,
-    PROJECT_ROOT, PanelConfig, URL_CHATGPT_WEB, URL_GEMINI_WEB,
+    DEFAULT_CONFIG, PanelConfig, URL_CHATGPT_WEB, URL_GEMINI_WEB,
     config_path, load_config, save_config, validate_config,
 )
 from app.icons import StatusKind
 from app.isolation import inspect_isolation_health
-from app.launchers import (
-    copy_to_clipboard,
-    detect_antigravity_paths,
-    detect_browser,
-    detect_codex_desktop_paths,
-    detect_gemini_paths,
-    launch_antigravity_desktop,
-    launch_codex_desktop,
-    launch_gemini_desktop,
-    launch_isolated_browser,
-    list_running_pids_by_name,
-    open_magpie_web,
-)
+from app.launchers import copy_to_clipboard, detect_browser, launch_isolated_browser, open_magpie_web
 from app.network import (
     check_exit_ip_via_socks5,
     evaluate_exit_ip,
@@ -255,7 +242,7 @@ class PanelBridge:
             cached = self._isolation_cache
             if not force and cached and cached[0] is config and time.monotonic() < cached[1]:
                 return cached[2]
-            report = inspect_isolation_health(config=config)
+            report = inspect_isolation_health()
             self._isolation_cache = (config, time.monotonic() + 5.0, report)
             return report
 
@@ -263,12 +250,6 @@ class PanelBridge:
         """Return full reactive snapshot for the frontend UI."""
         snap = self.tunnel.snapshot()
         config = self._config
-        gemini = detect_gemini_paths(config=config)
-        gemini["running"] = bool(list_running_pids_by_name("Gemini.exe"))
-        antigravity = detect_antigravity_paths(config=config)
-        antigravity["running"] = bool(list_running_pids_by_name("Antigravity.exe"))
-        codex_desktop = detect_codex_desktop_paths(config=config)
-        codex_desktop["running"] = bool(list_running_pids_by_name("ChatGPT.exe"))
         browser = detect_browser(config=config)
         isolation = self._isolation(config)
 
@@ -289,19 +270,8 @@ class PanelBridge:
                 "exit_ip": dict(self._exit_ip),
                 "exit_checking": self._exit_checking,
                 "isolation": isolation,
-                "paths": {
-                    "codex_official": str(config.path("codex_official_dir", CODEX_OFFICIAL_DIR)),
-                    "codex_magpie": str(config.path("codex_magpie_dir", CODEX_MAGPIE_DIR)),
-                    "gemini_home": str(Path.home() / ".gemini"),
-                    "agy_cmd": str(PROJECT_ROOT / "scripts" / "agy-proxy.cmd"),
-                    "codex_cmd": str(PROJECT_ROOT / "scripts" / "codex-magpie.cmd"),
-                },
                 "apps": {
-                    "gemini": gemini,
-                    "antigravity": antigravity,
-                    "codex_desktop": codex_desktop,
-                    "browser": browser,
-                    "browser_profile_dir": str(BROWSER_PROFILE_DIR),
+                    "browser": browser and {"name": browser["name"]},
                     "socks_url": config.socks_remote_dns_url,
                     "socks_port": config.local_socks_port,
                     "magpie": {
@@ -417,6 +387,8 @@ class PanelBridge:
                 if config is not self._config:
                     return {"ok": False, "message": "配置已变化，请重新自检。"}
                 self._last_diag = report
+                with self._isolation_lock:
+                    self._isolation_cache = (config, time.monotonic() + 5.0, report["isolation"])
                 if report.get("exit_ip"):
                     self._exit_ip = report["exit_ip"]
                     self._last_exit_check_ts = time.monotonic()
@@ -440,98 +412,11 @@ class PanelBridge:
                     return True
         return False
 
-    def launch_gemini(self, auto_start_tunnel: bool = False, mode: str = "app_window") -> dict[str, Any]:
-        """Launch Gemini via VPS SOCKS5.
-
-        mode="app_window": Recommended zero-TUN standalone Gemini App window via isolated Chrome/Edge.
-        mode="native": Launch native Gemini.exe with SOCKS5H env vars (noting v1.29.3 CLI guard).
-        """
-        if not self._socks_ready():
-            if not auto_start_tunnel:
-                return {
-                    "ok": False,
-                    "needs_tunnel": True,
-                    "message": "VPS 直连隧道尚未开启，请先启动隧道或选择「启动隧道并打开」。",
-                }
-            start_res = self.start_tunnel()
-            if not start_res.get("ok"):
-                return {
-                    "ok": False,
-                    "message": f"自动启动隧道失败：{start_res.get('message', '未知错误')}",
-                }
-
-        if mode == "app_window":
-            res = launch_isolated_browser(url=f"{URL_GEMINI_WEB}/app", app_mode=True, config=self._config)
-            if res.get("ok"):
-                self.append_log("OK", f"已以 VPS 出口独立 App 窗口打开 Gemini（PID {res.get('pid')}，SOCKS5）")
-            else:
-                self.append_log("ERR", res.get("message", "Gemini App 窗口启动失败"))
-            return res
-
-        res = launch_gemini_desktop(config=self._config)
-        if res.get("ok"):
-            self.append_log("OK", f"已启动原生 Gemini 桌面端（PID {res.get('pid')}）")
-            if res.get("warning"):
-                self.append_log("WARN", res["warning"])
-        else:
-            self.append_log("ERR", res.get("message", "Gemini 启动失败"))
-        return res
-
-    def launch_antigravity(self, auto_start_tunnel: bool = False) -> dict[str, Any]:
-        """Launch Antigravity Desktop routed through VPS SOCKS5."""
-        if not self._socks_ready():
-            if not auto_start_tunnel:
-                return {
-                    "ok": False,
-                    "needs_tunnel": True,
-                    "message": "VPS 直连隧道尚未开启，请先启动隧道或选择「启动隧道并打开」。",
-                }
-            start_res = self.start_tunnel()
-            if not start_res.get("ok"):
-                return {
-                    "ok": False,
-                    "message": f"自动启动隧道失败：{start_res.get('message', '未知错误')}",
-                }
-
-        res = launch_antigravity_desktop(config=self._config)
-        if res.get("ok"):
-            self.append_log("OK", f"已启动 Antigravity VPS 直连（PID {res.get('pid')}，SOCKS5）")
-            if res.get("warning"):
-                self.append_log("WARN", res["warning"])
-        else:
-            self.append_log("ERR", res.get("message", "Antigravity 启动失败"))
-        return res
-
-    def launch_codex_desktop(self, auto_start_tunnel: bool = False) -> dict[str, Any]:
-        """Launch Codex Desktop (Skydive MSIX) preserving official ~/.codex login."""
-        if not self._socks_ready():
-            if not auto_start_tunnel:
-                return {
-                    "ok": False,
-                    "needs_tunnel": True,
-                    "message": "VPS 直连隧道尚未开启，请先启动隧道或选择「启动隧道并打开」。",
-                }
-            start_res = self.start_tunnel()
-            if not start_res.get("ok"):
-                return {
-                    "ok": False,
-                    "message": f"自动启动隧道失败：{start_res.get('message', '未知错误')}",
-                }
-
-        res = launch_codex_desktop(config=self._config)
-        if res.get("ok"):
-            self.append_log("OK", f"已启动 Codex 桌面端（Skydive · PID {res.get('pid')}，官方登录目录）")
-            if res.get("warning"):
-                self.append_log("WARN", res["warning"])
-        else:
-            self.append_log("ERR", res.get("message", "Codex 桌面端启动失败"))
-        return res
-
     def refresh_isolation(self) -> dict[str, Any]:
-        """Re-run read-only three-party isolation health verification."""
+        """Re-run the read-only routing and isolation checks."""
         report = self._isolation(self._config, force=True)
         level = "OK" if report["ok"] else "WARN"
-        self.append_log(level, f"三方隔离核验：{report['summary']}")
+        self.append_log(level, report["summary"])
         self._notify_frontend("state")
         return {"ok": report["ok"], "isolation": report}
 

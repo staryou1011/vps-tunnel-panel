@@ -6,7 +6,6 @@
   let currentState = null;
   let busyTunnel = false;
   let drawerExpanded = false;
-  let activeTab = "diag";
   let pendingLaunchAction = null;
   let toastTimer = null;
 
@@ -64,7 +63,6 @@
   }
 
   function setActiveTab(tab) {
-    activeTab = tab;
     $("tab-btn-diag").classList.toggle("active", tab === "diag");
     $("tab-btn-logs").classList.toggle("active", tab === "logs");
     $("pane-diag").classList.toggle("active", tab === "diag");
@@ -182,96 +180,31 @@
       }
     }
 
-    // App metadata
-    const gem = state.apps.gemini;
-    const ag = state.apps.antigravity;
-    const codexDesk = state.apps.codex_desktop;
     const browser = state.apps.browser;
-    const iso = state.isolation;
-    const {paths} = state;
-    const mp = state.apps.magpie;
-    $("magpie-meta").textContent = `${new URL(mp.web_url).host} Web · ${new URL(mp.api_url).host} API`;
-    $("btn-copy-api").dataset.copy = mp.api_url;
-    $("btn-copy-api-v1").dataset.copy = mp.api_v1_url;
-    $("btn-copy-agy-cmd").dataset.copy = paths.agy_cmd;
-    $("btn-copy-agy-cmd").title = paths.agy_cmd;
-    $("btn-copy-codex-magpie").dataset.copy = paths.codex_cmd;
-    $("btn-copy-codex-magpie").title = paths.codex_cmd;
-
-    if (gem && gem.installed) {
-      const ver = gem.version ? `原生 v${gem.version}` : "已安装";
-      const runTag = gem.running ? " · 运行中" : "";
-      $("gemini-meta").textContent = `${ver}${runTag} · 推荐独立 App 窗口`;
-      $("btn-launch-gemini-native").disabled = false;
-    } else {
-      $("gemini-meta").textContent = "未检测到原生桌面端 · 可用独立 App 窗口";
-      $("btn-launch-gemini-native").disabled = true;
-    }
-    $("btn-launch-gemini-app").disabled = !browser;
-
-    if (ag && ag.installed) {
-      const ver = ag.version ? `v${ag.version}` : "已安装";
-      const runTag = ag.running ? " · 运行中（需先退出以生效）" : " · 未运行（就绪）";
-      $("antigravity-meta").textContent = `${ver}${runTag}`;
-      $("btn-launch-antigravity").disabled = false;
-    } else {
-      $("antigravity-meta").textContent = "未检测到 Antigravity.exe";
-      $("btn-launch-antigravity").disabled = true;
+    const magpie = state.apps.magpie;
+    $("magpie-web-url").textContent = magpie.web_url;
+    $("magpie-api-url").textContent = magpie.api_v1_url;
+    $("btn-copy-api-v1").dataset.copy = magpie.api_v1_url;
+    $("browser-meta").textContent = browser ? `${browser.name} · 独立 Profile` : "未检测到 Chrome / Edge";
+    $("browser-proxy").textContent = `127.0.0.1:${state.apps.socks_port}`;
+    for (const target of ["gemini", "chatgpt", "blank"]) {
+      $(`btn-browser-${target}`).disabled = !browser;
     }
 
-    if (codexDesk) {
-      $("btn-launch-codex").disabled = false;
-      const runTip = codexDesk.running ? "（运行中）" : "";
-      $("btn-launch-codex").title =
-        codexDesk.launch_mode === "msix_alias"
-          ? `通过 MSIX 别名启动${runTip}：Chromium UI 走 ${state.apps.socks_port}，子进程跟随系统代理`
-          : `通过 AppsFolder 启动${runTip}：跟随 Windows 系统代理`;
-    }
-
-    // Isolation status pills (Codex card + bottom isolation health strip)
-    if (iso) {
-      const off = iso.codex_official || {};
-      const mag = iso.codex_magpie || {};
-      const ccs = iso.cc_switch || {};
-
-      const miniOff = $("pill-codex-official");
-      miniOff.className = `iso-mini-pill ${off.ok ? "ok" : "warn"}`;
-      miniOff.title = `${paths.codex_official} · ${off.detail || ""}`;
-      miniOff.innerHTML = `<i class="pill-dot"></i>${escapeHtml(off.ok ? "官方目录就绪" : "官方目录待检查")}`;
-
-      const miniMag = $("pill-codex-magpie");
-      miniMag.className = `iso-mini-pill ${mag.ok ? "ok" : "warn"}`;
-      miniMag.title = `${paths.codex_magpie} · ${mag.detail || ""}`;
-      miniMag.innerHTML = `<i class="pill-dot"></i>${escapeHtml(mag.ok ? "Magpie 隔离就绪" : "Magpie 隔离待检查")}`;
-
-      const stripOff = $("iso-pill-official");
-      stripOff.className = `iso-pill ${off.status || (off.ok ? "ok" : "warn")}`;
-      stripOff.title = miniOff.title;
-      stripOff.innerHTML = `<i class="pill-dot"></i>${escapeHtml(off.ok ? "Codex 官方态" : "Codex 官方态待检查")}`;
-
-      const stripMag = $("iso-pill-magpie");
-      stripMag.className = `iso-pill ${mag.status || (mag.ok ? "ok" : "warn")}`;
-      stripMag.title = miniMag.title;
-      const magSuffix = mag.ok ? (mag.auth_configured ? "已检测到认证文件" : "未检测到认证文件") : "配置异常";
-      stripMag.innerHTML = `<i class="pill-dot"></i>${escapeHtml(`Magpie 隔离（${magSuffix}）`)}`;
-
-      const stripCcs = $("iso-pill-ccswitch");
-      stripCcs.className = `iso-pill ${ccs.status || (ccs.ok ? "ok" : "warn")}`;
-      stripCcs.title = ccs.detail || "";
-      stripCcs.innerHTML = `<i class="pill-dot"></i>${escapeHtml(ccs.ok ? "CC Switch 未接管" : "CC Switch 需核查")}`;
-    }
-
-    if (browser) {
-      $("browser-meta").textContent = `已自动探测：${browser.name}`;
-      $("btn-browser-gemini").disabled = false;
-      $("btn-browser-chatgpt").disabled = false;
-      $("btn-browser-blank").disabled = false;
-    } else {
-      $("browser-meta").textContent = "未检测到 Chrome / Edge";
-      $("btn-browser-gemini").disabled = true;
-      $("btn-browser-chatgpt").disabled = true;
-      $("btn-browser-blank").disabled = true;
-    }
+    const isolation = state.isolation;
+    const labels = { gemini_proxy: "Gemini", codex_proxy: "Codex", cc_switch: "CC Switch", codex_magpie: "Magpie" };
+    const pills = $("isolation-pills");
+    pills.setAttribute("aria-label", isolation.summary);
+    pills.replaceChildren(...isolation.items.map((item) => {
+      const pill = document.createElement("span");
+      pill.className = `iso-pill ${item.status}`;
+      pill.title = item.detail;
+      const dot = document.createElement("i");
+      dot.className = "pill-dot";
+      const status = { __proto__: null, ok: "就绪", warn: "待检查", skip: "可选" }[item.status] ?? "异常";
+      pill.append(dot, `${labels[item.id]} ${status}`);
+      return pill;
+    }));
 
     // Diagnostics
     const diagRunning = Boolean(state.diagnostics && state.diagnostics.running);
@@ -280,15 +213,20 @@
     $("diag-icon").classList.toggle("hidden", diagRunning);
     $("btn-run-diag").disabled = diagRunning;
     $("btn-diag-label").textContent = diagRunning ? "自检中..." : "一键全面自检";
+    $("diag-empty").classList.toggle("hidden", diagRunning || Boolean(lastDiag));
 
     const summaryEl = $("drawer-summary");
     if (diagRunning) {
-      summaryEl.textContent = "正在并行检测 8 项指标...";
+      summaryEl.textContent = "正在检测…";
       summaryEl.className = "drawer-summary";
     } else if (lastDiag) {
       summaryEl.textContent = `上次自检 ${lastDiag.passed}/${lastDiag.total} 通过 · ${lastDiag.timestamp} (${lastDiag.duration_ms} ms)`;
       summaryEl.className = `drawer-summary ${lastDiag.ok ? "ok" : "warn"}`;
       renderDiagnostics(lastDiag);
+    } else {
+      summaryEl.textContent = "";
+      summaryEl.className = "drawer-summary";
+      $("diag-list").replaceChildren();
     }
 
     // Logs
@@ -390,58 +328,6 @@
       busyTunnel = false;
       await refreshState();
     }
-  }
-
-  async function handleLaunchGemini(mode = "app_window", autoStart = false) {
-    if (!hasApi()) return;
-    const res = await window.pywebview.api.launch_gemini(autoStart, mode);
-    if (res && res.needs_tunnel) {
-      const targetName = mode === "app_window" ? "VPS 出口 Gemini App 窗口" : "原生 Gemini 桌面端";
-      showPrompt(`VPS 直连隧道未开启，是否立即启动隧道并打开${targetName}？`, () =>
-        handleLaunchGemini(mode, true)
-      );
-      return;
-    }
-    if (res && res.ok) {
-      showToast(res.warning || res.message, res.warning ? "warn" : "ok", res.warning ? 5200 : 2800);
-    } else {
-      showToast((res && res.message) || "启动 Gemini 失败", "err", 3800);
-    }
-    await refreshState();
-  }
-
-  async function handleLaunchAntigravity(autoStart = false) {
-    if (!hasApi()) return;
-    const res = await window.pywebview.api.launch_antigravity(autoStart);
-    if (res && res.needs_tunnel) {
-      showPrompt("VPS 直连隧道未开启，是否立即启动隧道并打开 Antigravity 桌面端？", () =>
-        handleLaunchAntigravity(true)
-      );
-      return;
-    }
-    if (res && res.ok) {
-      showToast(res.warning || res.message, res.warning ? "warn" : "ok", res.warning ? 5200 : 2800);
-    } else {
-      showToast((res && res.message) || "启动 Antigravity 失败", "err", 3800);
-    }
-    await refreshState();
-  }
-
-  async function handleLaunchCodexDesktop(autoStart = false) {
-    if (!hasApi()) return;
-    const res = await window.pywebview.api.launch_codex_desktop(autoStart);
-    if (res && res.needs_tunnel) {
-      showPrompt("VPS 直连隧道未开启，是否立即启动隧道并打开 Codex 桌面端（Skydive）？", () =>
-        handleLaunchCodexDesktop(true)
-      );
-      return;
-    }
-    if (res && res.ok) {
-      showToast(res.warning || res.message, res.warning ? "warn" : "ok", res.warning ? 5600 : 2800);
-    } else {
-      showToast((res && res.message) || "启动 Codex 桌面端失败", "err", 3800);
-    }
-    await refreshState();
   }
 
   async function handleLaunchBrowser(target, autoStart = false) {
@@ -591,12 +477,6 @@
       await refreshState();
     });
 
-    $("btn-launch-gemini-app").addEventListener("click", () => handleLaunchGemini("app_window", false));
-    $("btn-launch-gemini-native").addEventListener("click", () => handleLaunchGemini("native", false));
-    $("btn-launch-antigravity").addEventListener("click", () => handleLaunchAntigravity(false));
-    $("btn-copy-agy-cmd").addEventListener("click", (e) => handleCopyButton(e.currentTarget, "agy-proxy.cmd 路径"));
-    $("btn-launch-codex").addEventListener("click", () => handleLaunchCodexDesktop(false));
-    $("btn-copy-codex-magpie").addEventListener("click", (e) => handleCopyButton(e.currentTarget, "codex-magpie.cmd 路径"));
     $("btn-browser-gemini").addEventListener("click", () => handleLaunchBrowser("gemini", false));
     $("btn-browser-chatgpt").addEventListener("click", () => handleLaunchBrowser("chatgpt", false));
     $("btn-browser-blank").addEventListener("click", () => handleLaunchBrowser("blank", false));
@@ -615,7 +495,6 @@
       showToast((res && res.message) || "已打开 Magpie Web", res && res.ok ? "ok" : "err");
     });
 
-    $("btn-copy-api").addEventListener("click", (e) => handleCopyButton(e.currentTarget, "Magpie API"));
     $("btn-copy-api-v1").addEventListener("click", (e) => handleCopyButton(e.currentTarget, "Magpie API /v1"));
 
     $("btn-drawer-toggle").addEventListener("click", () => setDrawerExpanded(!drawerExpanded));

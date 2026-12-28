@@ -87,10 +87,11 @@ def test_bridge_state_diagnostics_and_launch_guards(monkeypatch: Any) -> None:
         "app.bridge.run_full_diagnostics",
         lambda **kwargs: {
             "ok": True,
-            "passed": 8,
-            "total": 8,
+            "passed": 10,
+            "total": 10,
             "duration_ms": 380,
             "timestamp": "10:00:00",
+            "isolation": {"ok": True, "summary": "诊断核验", "items": []},
             "exit_ip": evaluate_exit_ip("203.0.113.10", expected_ip=TEST_CONFIG.expected_exit_ip, latency_ms=110),
             "items": [],
         },
@@ -99,14 +100,8 @@ def test_bridge_state_diagnostics_and_launch_guards(monkeypatch: Any) -> None:
         "app.bridge.inspect_isolation_health",
         lambda **kwargs: {
             "ok": True,
-            "passed": 3,
-            "total": 3,
-            "summary": "3/3 隔离健康",
-            "codex_official": {"ok": True, "status": "ok", "auth_mode": "chatgpt", "detail": "ok"},
-            "codex_magpie": {"ok": True, "status": "ok", "auth_configured": False, "detail": "ok"},
-            "cc_switch": {"ok": True, "status": "ok", "active_takeovers": [], "detail": "ok"},
+            "summary": "免 TUN 与隔离核验 3/3 通过",
             "items": [],
-            "diag_item": {"id": "isolation_health", "ok": True, "status": "ok", "detail": "3/3 隔离健康"},
         },
     )
 
@@ -117,21 +112,8 @@ def test_bridge_state_diagnostics_and_launch_guards(monkeypatch: Any) -> None:
         assert state["vps"]["rtt_ms"] == 65
         assert state["tunnel"]["state"] == "disconnected"
         assert state["isolation"]["ok"] is True
-        assert "antigravity" in state["apps"]
-        assert "codex_desktop" in state["apps"]
-
-        # Launching apps while tunnel is offline prompts to start tunnel
-        g_res = bridge.launch_gemini(auto_start_tunnel=False)
-        assert g_res["ok"] is False
-        assert g_res["needs_tunnel"] is True
-
-        ag_res = bridge.launch_antigravity(auto_start_tunnel=False)
-        assert ag_res["ok"] is False
-        assert ag_res["needs_tunnel"] is True
-
-        cx_res = bridge.launch_codex_desktop(auto_start_tunnel=False)
-        assert cx_res["ok"] is False
-        assert cx_res["needs_tunnel"] is True
+        assert set(state["apps"]) == {"browser", "socks_url", "socks_port", "magpie"}
+        assert state["apps"]["magpie"]["api_v1_url"] == TEST_CONFIG.api_v1_url
 
         b_res = bridge.launch_browser("gemini", auto_start_tunnel=False)
         assert b_res["ok"] is False
@@ -146,7 +128,8 @@ def test_bridge_state_diagnostics_and_launch_guards(monkeypatch: Any) -> None:
         assert s_res["ok"] is True
         d_res = bridge.run_diagnostics()
         assert d_res["ok"] is True
-        assert d_res["report"]["passed"] == 8
+        assert d_res["report"]["passed"] == 10
+        assert bridge.get_state()["isolation"]["summary"] == "诊断核验"
 
         # Toggle auto-reconnect & clear logs
         r_res = bridge.set_auto_reconnect(False)
@@ -265,9 +248,11 @@ def test_bridge_save_updates_runtime_ports_and_cache(tmp_path, monkeypatch):
     monkeypatch.setattr("app.bridge.inspect_tunnel_ports", lambda **kw: [
         {"port": spec.port} for spec in kw["config"].ports
     ])
-    monkeypatch.setattr("app.bridge.inspect_isolation_health", lambda **kw: (
-        checks.append(kw["config"].api_v1_url) or {"ok": True, "summary": "fixture"}
-    ))
+    def inspect_readiness():
+        checks.append(True)
+        return {"ok": True, "summary": "fixture", "items": []}
+
+    monkeypatch.setattr("app.bridge.inspect_isolation_health", inspect_readiness)
     monkeypatch.setattr("app.bridge.measure_vps_rtt", lambda **kw: None)
     bridge = PanelBridge(tunnel=_DummyTunnel(), enable_background_poller=False,
                          settings_path=tmp_path / "config.json")
@@ -284,9 +269,9 @@ def test_bridge_save_updates_runtime_ports_and_cache(tmp_path, monkeypatch):
         assert not bridge.tunnel.is_active
         state = bridge.get_state()
         assert state["ports"][0]["port"] == 15425
-        assert state["apps"]["magpie"]["api_url"].endswith(":15425")
+        assert state["apps"]["magpie"]["api_v1_url"] == "http://127.0.0.1:15425/v1"
         assert bridge.tunnel.config.remote_web_port == 3434
-        assert checks[-1].endswith(":15425/v1") and len(checks) == 3
+        assert len(checks) == 3
         assert (tmp_path / "config.json").is_file()
     finally:
         bridge.shutdown()
