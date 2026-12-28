@@ -65,6 +65,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\create-shortcu
 
 ## 常见排障
 
+[免 TUN 的 VPS 统一出口配置手册](docs/zero-tun-routing-guide.md)介绍如何开启 Clash 的系统代理与规则模式，为 Gemini、Codex 等应用使用面板的 SOCKS5 出口。
+
+- **Windows 原生 Gemini** 登录超时时，可在 `%LOCALAPPDATA%\Google\Gemini\Config\sys_preferences.json` 中设置 `"EnableProxyResolver": true`，再完全退出并重新打开应用。
+- **Codex** 在支持系统代理的版本上，可在当前生效的 `config.toml` 的 `[features]` 段中设置 `respect_system_proxy = true`，然后重启应用或会话。
+
 | 现象 | 检查 |
 | --- | --- |
 | 面板提示未配置或配置无效 | 打开「设置」重新保存；如果编辑 JSON，数字端口请不要写成字符串。 |
