@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VPS Tunnel Panel</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <div class="shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" fill="none">
+            <rect x="2" y="2" width="24" height="24" rx="7" fill="#131926" stroke="rgba(96,165,250,0.45)" stroke-width="1.4"/>
+            <circle cx="14" cy="14" r="6.8" stroke="#38BDF8" stroke-width="1.6"/>
+            <rect x="9.5" y="13.1" width="9" height="1.8" rx="0.9" fill="#60A5FA"/>
+            <circle cx="9.6" cy="14" r="2.1" fill="#E2E8F0"/>
+            <circle cx="18.4" cy="14" r="2.1" fill="#34D399"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>VPS Tunnel Panel</h1>
+          <div class="brand-meta">
+            <span class="meta-chip" id="vps-node">VPS 节点</span>
+            <span class="meta-sep">·</span>
+            <span class="mono" id="vps-alias">等待配置</span>
+            <span class="meta-sep">·</span>
+            <span id="vps-location">自定义地区</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+      <button class="btn-ghost btn-sm" id="btn-settings" type="button" title="设置" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" class="ico" aria-hidden="true"><path d="M10 3h4l.6 2.4 2 .9 2.3-1 2 3.5-1.7 1.8v2.8l1.7 1.8-2 3.5-2.3-1-2 .9L14 21h-4l-.6-2.4-2-.9-2.3 1-2-3.5 1.7-1.8v-2.8L3.1 8.8l2-3.5 2.3 1 2-.9L10 3Z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>设置</span>
+      </button>
+      <button class="btn-ghost btn-sm" id="btn-minimize-tray" title="最小化至系统托盘（关闭窗口也会自动保活隐藏）">
+        <svg viewBox="0 0 16 16" fill="none" class="ico">
+          <path d="M3 10.5h10M8 3v5.5M5.5 6.2L8 8.7l2.5-2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>隐藏托盘</span>
+      </button>
+      </div>
+    </header>
+
+    <!-- Hero Status & Control Card -->
+    <section class="card hero-card">
+      <div class="hero-top">
+        <div class="tunnel-status">
+          <span class="status-orb disconnected" id="tunnel-orb"></span>
+          <div class="status-copy">
+            <div class="status-title-row">
+              <span class="status-title" id="tunnel-title">直连隧道未启动</span>
+              <span class="status-sub mono" id="tunnel-sub">首次使用？请点击右上角「设置」。</span>
+            </div>
+            <div class="status-error hidden" id="tunnel-error"></div>
+          </div>
+        </div>
+
+        <div class="tunnel-controls">
+          <label class="switch-control" title="隧道意外中断时自动重连">
+            <input type="checkbox" id="toggle-autoreconnect" checked />
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+            <span class="switch-label">断线自动重连</span>
+          </label>
+
+          <button class="btn-secondary btn-icon-text" id="btn-reconnect" disabled title="断开并重新建立 SSH 隧道">
+            <svg viewBox="0 0 16 16" fill="none" class="ico">
+              <path d="M13.2 8a5.2 5.2 0 1 1-1.4-3.5M13.2 2.8v2.6h-2.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>重连</span>
+          </button>
+
+          <button class="btn-primary" id="btn-toggle-tunnel">
+            <span class="btn-spinner hidden" id="tunnel-spinner"></span>
+            <span id="btn-toggle-label">启动隧道</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="hero-divider"></div>
+
+      <div class="hero-metrics">
+        <!-- Latency -->
+        <div class="metric-block">
+          <span class="metric-label">VPS 延迟 RTT</span>
+          <div class="metric-value mono" id="metric-rtt">-- ms</div>
+        </div>
+
+        <!-- Exit IP Verification Badge -->
+        <div class="metric-block metric-exit">
+          <span class="metric-label">SOCKS5 真实出口核验</span>
+          <div class="exit-badge offline" id="exit-badge">
+            <span class="exit-dot"></span>
+            <span class="exit-text" id="exit-badge-text">隧道未连接</span>
+            <span class="exit-ip mono" id="exit-badge-ip"></span>
+            <button class="exit-refresh" id="btn-refresh-exit" title="立即重新核验出口 IP">
+              <svg viewBox="0 0 16 16" fill="none" class="ico-xs">
+                <path d="M13 8a5 5 0 1 1-1.35-3.4M13 3v2.5h-2.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- 3 Local Port Capsules -->
+        <div class="metric-block metric-ports">
+          <span class="metric-label">本地转发端口</span>
+          <div class="port-pills" id="port-pills">
+            
+            
+            
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Direct Applications: Row 1 (3 AI Desktop Clients) -->
+    <section class="apps-grid-top">
+      <!-- 1. Gemini Direct -->
+      <article class="card app-card">
+        <div class="app-card-head">
+          <div class="app-icon icon-gemini" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M12 2.8c.5 4.9 4.3 8.7 9.2 9.2-4.9.5-8.7 4.3-9.2 9.2-.5-4.9-4.3-8.7-9.2-9.2 4.9-.5 8.7-4.3 9.2-9.2Z" fill="url(#gemGrad)"/>
+              <defs>
+                <linearGradient id="gemGrad" x1="3" y1="3" x2="21" y2="21" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#60A5FA"/>
+                  <stop offset="0.55" stop-color="#A78BFA"/>
+                  <stop offset="1" stop-color="#34D399"/>
+                </linearGradient>
+              </defs>
+            </svg>
+          </div>
+          <div class="app-title-wrap">
+            <h2>Gemini VPS 直连</h2>
+            <span class="tag tag-blue">免虚拟网卡</span>
+          </div>
+        </div>
+
+        <p class="app-desc">独立 App 窗口使用 SOCKS5；部分原生版本会阻止代理启动参数。</p>
+
+        <div class="app-meta" id="gemini-meta">正在检测安装路径...</div>
+
+        <div class="app-actions">
+          <button class="btn-card-primary" id="btn-launch-gemini-app">
+            <svg viewBox="0 0 16 16" fill="none" class="ico">
+              <path d="M4.5 3.5l8 4.5-8 4.5V3.5z" fill="currentColor"/>
+            </svg>
+            <span>VPS 出口 App 窗口</span>
+          </button>
+          <button class="btn-card-sub" id="btn-launch-gemini-native" title="v1.29.3 安全策略拦截 --proxy-server，原生进程仍跟随 Windows 系统代理">
+            启动原生 Gemini.exe（跟随系统代理）
+          </button>
+        </div>
+      </article>
+
+      <!-- 2. Antigravity Direct -->
+      <article class="card app-card">
+        <div class="app-card-head">
+          <div class="app-icon icon-antigravity" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M12 3.5L19 19.2L14.5 16.6L12 11.2L9.5 16.6L5 19.2L12 3.5Z" stroke="#38BDF8" stroke-width="1.65" stroke-linejoin="round"/>
+              <circle cx="12" cy="17.2" r="1.7" fill="#818CF8"/>
+            </svg>
+          </div>
+          <div class="app-title-wrap">
+            <h2>Antigravity VPS 直连</h2>
+            <span class="tag tag-sky">SOCKS5</span>
+          </div>
+        </div>
+
+        <p class="app-desc">通过 SOCKS5 启动，保留原登录态。</p>
+
+        <div class="app-meta" id="antigravity-meta">正在检测 Antigravity.exe...</div>
+
+        <div class="app-actions">
+          <button class="btn-card-primary" id="btn-launch-antigravity">
+            <svg viewBox="0 0 16 16" fill="none" class="ico">
+              <path d="M4.5 3.5l8 4.5-8 4.5V3.5z" fill="currentColor"/>
+            </svg>
+            <span>VPS 直连启动</span>
+          </button>
+          <button class="btn-card-sub" id="btn-copy-agy-cmd" data-label="复制 agy-proxy.cmd 路径">
+            复制 agy-proxy.cmd 路径
+          </button>
+        </div>
+      </article>
+
+      <!-- 3. Codex Desktop (Skydive) -->
+      <article class="card app-card">
+        <div class="app-card-head">
+          <div class="app-icon icon-codex" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <rect x="3.5" y="4.5" width="17" height="15" rx="3.5" stroke="#34D399" stroke-width="1.65"/>
+              <path d="M7.8 9.8L10.6 12L7.8 14.2M12.6 14.2H16.2" stroke="#6EE7B7" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="app-title-wrap">
+            <h2>Codex 桌面端 (Skydive)</h2>
+            <span class="tag tag-emerald">官方登录目录</span>
+          </div>
+        </div>
+
+        <p class="app-desc">使用 MSIX 别名时，UI 可走 SOCKS5；子进程可能仍跟随系统代理。</p>
+
+        <div class="iso-mini-row" id="codex-iso-pills">
+          <span class="iso-mini-pill" id="pill-codex-official"><i class="pill-dot"></i>官方目录检测中</span>
+          <span class="iso-mini-pill" id="pill-codex-magpie"><i class="pill-dot"></i>Magpie 隔离目录</span>
+        </div>
+
+        <div class="app-actions">
+          <button class="btn-card-primary" id="btn-launch-codex">
+            <svg viewBox="0 0 16 16" fill="none" class="ico">
+              <path d="M4.5 3.5l8 4.5-8 4.5V3.5z" fill="currentColor"/>
+            </svg>
+            <span>启动 Codex 桌面端</span>
+          </button>
+          <button class="btn-card-sub" id="btn-copy-codex-magpie" data-label="复制 codex-magpie.cmd 路径">
+            复制 Magpie CLI 隔离入口
+          </button>
+        </div>
+      </article>
+    </section>
+
+    <!-- Direct Applications: Row 2 (2 Compact Utility Cards) -->
+    <section class="apps-grid-bottom">
+      <!-- 4. Isolated VPS Browser -->
+      <article class="card app-card app-card-compact">
+        <div class="compact-top">
+          <div class="app-card-head">
+            <div class="app-icon icon-browser" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <circle cx="12" cy="12" r="8.5" stroke="#38BDF8" stroke-width="1.7"/>
+                <ellipse cx="12" cy="12" rx="3.8" ry="8.5" stroke="#38BDF8" stroke-width="1.5"/>
+                <path d="M4 12h16M5.4 8h13.2M5.4 16h13.2" stroke="#38BDF8" stroke-width="1.3" stroke-opacity="0.75"/>
+              </svg>
+            </div>
+            <div class="app-title-wrap">
+              <div class="title-inline">
+                <h2>独立 VPS 出口浏览器</h2>
+                <span class="tag tag-emerald">独立 Profile</span>
+              </div>
+              <div class="app-meta" id="browser-meta">正在探测本机浏览器...</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="compact-actions">
+          <button class="btn-card-primary btn-compact-main" id="btn-browser-gemini">
+            <svg viewBox="0 0 16 16" fill="none" class="ico">
+              <path d="M6.5 3.5H3.8A1.3 1.3 0 0 0 2.5 4.8v7.4a1.3 1.3 0 0 0 1.3 1.3h7.4a1.3 1.3 0 0 0 1.3-1.3V9.5M9.5 2.5h4v4M13.2 2.8L7.5 8.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>Gemini 网页</span>
+          </button>
+          <button class="btn-card-sub btn-compact-sub" id="btn-browser-chatgpt">ChatGPT</button>
+          <button class="btn-card-sub btn-compact-sub" id="btn-browser-blank">空白窗口</button>
+        </div>
+      </article>
+
+      <!-- 5. Magpie Shortcuts -->
+      <article class="card app-card app-card-compact">
+        <div class="compact-top">
+          <div class="app-card-head">
+            <div class="app-icon icon-magpie" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <path d="M4.5 7.5L12 3.5l7.5 4v9L12 20.5l-7.5-4v-9Z" stroke="#C084FC" stroke-width="1.7" stroke-linejoin="round"/>
+                <path d="M12 12l7.5-4.5M12 12v8.5M12 12L4.5 7.5" stroke="#C084FC" stroke-width="1.5" stroke-opacity="0.8"/>
+              </svg>
+            </div>
+            <div class="app-title-wrap">
+              <div class="title-inline">
+                <h2>Magpie 快捷入口</h2>
+                <span class="tag tag-violet">本地转发</span>
+              </div>
+              <div class="app-meta mono" id="magpie-meta">等待配置加载</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="compact-actions">
+          <button class="btn-card-primary btn-compact-main" id="btn-magpie-web">
+            <svg viewBox="0 0 16 16" fill="none" class="ico">
+              <path d="M6.5 3.5H3.8A1.3 1.3 0 0 0 2.5 4.8v7.4a1.3 1.3 0 0 0 1.3 1.3h7.4a1.3 1.3 0 0 0 1.3-1.3V9.5M9.5 2.5h4v4M13.2 2.8L7.5 8.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>Web 后台</span>
+          </button>
+          <button class="btn-card-sub btn-compact-sub" id="btn-copy-api" data-label="复制 API">复制 API</button>
+          <button class="btn-card-sub btn-compact-sub" id="btn-copy-api-v1" data-label="复制 /v1">复制 /v1</button>
+        </div>
+      </article>
+    </section>
+
+    <!-- Read-Only Three-Party Isolation Health Strip -->
+    <section class="card isolation-strip" aria-label="三方隔离健康核验">
+      <div class="isolation-left">
+        <svg viewBox="0 0 16 16" fill="none" class="ico isolation-shield">
+          <path d="M8 1.8L13.2 4V7.8C13.2 11 11 13.4 8 14.4C5 13.4 2.8 11 2.8 7.8V4L8 1.8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+          <path d="M5.7 8.1L7.3 9.7L10.5 6.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="isolation-title">三方隔离健康核验</span>
+        <span class="isolation-readonly-tag">只读</span>
+      </div>
+
+      <div class="isolation-pills" id="isolation-pills">
+        <span class="iso-pill" id="iso-pill-official"><i class="pill-dot"></i>Codex 官方态</span>
+        <span class="iso-pill" id="iso-pill-magpie"><i class="pill-dot"></i>Magpie 隔离目录</span>
+        <span class="iso-pill" id="iso-pill-ccswitch"><i class="pill-dot"></i>CC Switch 防覆盖</span>
+      </div>
+
+      <button class="exit-refresh" id="btn-refresh-isolation" title="重新执行只读三方隔离核验（不读取任何密钥）">
+        <svg viewBox="0 0 16 16" fill="none" class="ico-xs">
+          <path d="M13 8a5 5 0 1 1-1.35-3.4M13 3v2.5h-2.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+    </section>
+
+    <!-- Bottom Collapsible Diagnostics & Logs Drawer -->
+    <section class="card drawer" id="drawer">
+      <div class="drawer-bar">
+        <button class="drawer-toggle" id="btn-drawer-toggle" aria-expanded="false">
+          <svg viewBox="0 0 16 16" fill="none" class="chevron" id="drawer-chevron">
+            <path d="M4.5 9.8L8 6.3l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="drawer-title">诊断与实时日志</span>
+          <span class="drawer-summary" id="drawer-summary">默认折叠 · 点击展开</span>
+        </button>
+
+        <div class="drawer-bar-actions">
+          <button class="btn-diag" id="btn-run-diag">
+            <span class="btn-spinner hidden" id="diag-spinner"></span>
+            <svg viewBox="0 0 16 16" fill="none" class="ico" id="diag-icon">
+              <path d="M2.5 8.5h2.4l1.6-4.2 2.6 7.4 1.8-3.2h2.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span id="btn-diag-label">一键全面自检</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="drawer-body hidden" id="drawer-body">
+        <div class="drawer-tabs">
+          <div class="tab-group">
+            <button class="tab-btn active" data-tab="diag" id="tab-btn-diag">全面自检结果</button>
+            <button class="tab-btn" data-tab="logs" id="tab-btn-logs">实时日志 <span class="tab-count" id="log-count">0</span></button>
+          </div>
+          <button class="btn-ghost btn-xs hidden" id="btn-clear-logs">清空日志</button>
+        </div>
+
+        <div class="tab-pane active" id="pane-diag">
+          <div class="diag-list" id="diag-list">
+            <div class="empty-hint">点击右侧「一键全面自检」，将并行检测隧道端口、VPS 真实出口 IP、Gemini/ChatGPT/OpenAI 连通性、Magpie 存活及三方隔离状态。</div>
+          </div>
+        </div>
+
+        <div class="tab-pane" id="pane-logs">
+          <div class="log-list mono" id="log-list"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Smart Tunnel Prompt Bar -->
+  <div class="prompt-banner hidden" id="prompt-banner" role="dialog" aria-live="polite">
+    <span class="prompt-text" id="prompt-text">VPS 直连隧道尚未开启，是否先启动隧道再打开？</span>
+    <div class="prompt-actions">
+      <button class="btn-primary btn-xs" id="prompt-confirm">启动隧道并打开</button>
+      <button class="btn-ghost btn-xs" id="prompt-cancel">取消</button>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
+    <form id="settings-form" autocomplete="off">
+      <div class="settings-heading">
+        <div><h2 id="settings-title">连接设置</h2>
+        <p>使用自己的 SSH 登录方式。预期 IP 留空时，只显示实测地址。</p></div>
+        <button type="button" class="btn-ghost btn-sm" id="settings-cancel" aria-label="关闭设置">✕</button>
+      </div>
+      <div class="settings-body">
+        <div class="settings-grid">
+          <label>节点名称<input name="server_label" type="text" placeholder="My VPS" maxlength="2048" required></label>
+          <label>地区标签<input name="region_label" type="text" placeholder="自定义地区" maxlength="2048" required></label>
+          <label>SSH 主机 / 别名<input name="ssh_target" type="text" placeholder="user@your-vps-ip" maxlength="2048"></label>
+          <label>SSH 端口<input name="ssh_port" type="number" placeholder="22" min="1" max="65535" step="1" required></label>
+          <label>预期出口 IP（可留空）<input name="expected_exit_ip" type="text" placeholder="203.0.113.10" maxlength="2048"></label>
+          <label>远端 API 端口<input name="remote_api_port" type="number" placeholder="3425" min="1" max="65535" step="1" required></label>
+          <label>远端 Web 端口<input name="remote_web_port" type="number" placeholder="3430" min="1" max="65535" step="1" required></label>
+          <label>本地 API 端口<input name="local_api_port" type="number" placeholder="13425" min="1" max="65535" step="1" required></label>
+          <label>本地 Web 端口<input name="local_web_port" type="number" placeholder="13430" min="1" max="65535" step="1" required></label>
+          <label>本地 SOCKS5 端口<input name="local_socks_port" type="number" placeholder="10808" min="1" max="65535" step="1" required></label>
+        </div>
+        <details><summary>应用与隔离目录（可选）</summary>
+          <p>使用绝对路径；留空则保持自动探测或默认目录。</p>
+          <div class="settings-grid">
+          <label>Chrome / Edge 可执行文件<input name="browser_path" type="text" placeholder="自动" maxlength="2048"></label>
+          <label>Gemini 可执行文件<input name="gemini_path" type="text" placeholder="自动" maxlength="2048"></label>
+          <label>Antigravity 可执行文件<input name="antigravity_path" type="text" placeholder="自动" maxlength="2048"></label>
+          <label>Codex 可执行文件<input name="codex_path" type="text" placeholder="自动" maxlength="2048"></label>
+          <label>Codex 官方目录<input name="codex_official_dir" type="text" placeholder="自动" maxlength="2048"></label>
+          <label>Codex Magpie 目录<input name="codex_magpie_dir" type="text" placeholder="自动" maxlength="2048"></label>
+          </div>
+        </details>
+      </div>
+      <div class="settings-footer">
+        <p id="settings-error" role="status"></p>
+        <button class="btn-primary" type="submit" id="settings-save">保存设置</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "server_label": "My VPS",
+  "region_label": "自定义地区",
+  "ssh_target": "user@your-vps-ip",
+  "ssh_port": 22,
+  "expected_exit_ip": "203.0.113.10",
+  "remote_api_port": 3425,
+  "remote_web_port": 3430,
+  "local_api_port": 13425,
+  "local_web_port": 13430,
+  "local_socks_port": 10808,
+  "browser_path": "",
+  "gemini_path": "",
+  "antigravity_path": "",
+  "codex_path": "",
+  "codex_official_dir": "",
+  "codex_magpie_dir": ""
+}
